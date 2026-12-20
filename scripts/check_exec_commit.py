@@ -27,6 +27,7 @@ typedef long ssize_t;
 typedef long long loff_t;
 typedef unsigned char u8;
 typedef unsigned int u32;
+typedef unsigned long long u64;
 typedef _Bool bool;
 #define true 1
 #define false 0
@@ -69,6 +70,22 @@ static void *kmalloc(size_t size,int flags) {
     (void)size;(void)flags;if(committed)__builtin_trap();return storage;
 }
 static void kfree(void *p) {(void)p;}
+struct super_block { u64 s_dev; };
+struct inode { struct super_block *i_sb; u64 i_ino; };
+static struct super_block test_sb = { 1 };
+static struct inode test_inode = { &test_sb, 42 };
+static struct inode *file_inode(void *file) { (void)file; return &test_inode; }
+static long long inode_get_mtime_sec(const struct inode *inode) { (void)inode; return 1; }
+static u32 inode_get_mtime_nsec(const struct inode *inode) { (void)inode; return 0; }
+static long long inode_get_ctime_sec(const struct inode *inode) { (void)inode; return 1; }
+static u32 inode_get_ctime_nsec(const struct inode *inode) { (void)inode; return 0; }
+static int wasm_user_compile_cache_lookup(u64 dev, u64 ino, u64 size, u64 mtime_sec,
+                                          u32 mtime_nsec, u64 ctime_sec, u32 ctime_nsec,
+                                          u64 image_offset, u32 pages) {
+    (void)dev;(void)ino;(void)size;(void)mtime_sec;(void)mtime_nsec;
+    (void)ctime_sec;(void)ctime_nsec;(void)image_offset;(void)pages;
+    return 0;
+}
 static int wasm_user_compile_begin(u32 length) {(void)length;return mode==4?-ENOMEM:0;}
 static ssize_t kernel_read(void *file,void *buffer,u32 size,loff_t *position) {
     (void)file;(void)buffer;if(mode==5)return 0;*position+=size;return size;
