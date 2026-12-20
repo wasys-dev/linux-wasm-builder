@@ -21,8 +21,11 @@ def function(source, start):
 
 
 libc = function((MUSL / "src/mman/mmap.c").read_text(), "long __wasm_madvise(")
-kernel = function(
-    (LINUX / "arch/wasm/kernel/syscall.c").read_text(), "SYSCALL_DEFINE3(wasm_madvise,"
+syscall_source = (LINUX / "arch/wasm/kernel/syscall.c").read_text()
+kernel = (
+    function(syscall_source, "static long wasm_do_madvise_range(")
+    + "\n"
+    + function(syscall_source, "SYSCALL_DEFINE3(wasm_madvise,")
 )
 model = r"""
 typedef unsigned long size_t;
@@ -39,8 +42,23 @@ typedef unsigned long uintptr_t;
 #define MADV_NORMAL 0
 #define MADV_DONTNEED 4
 #define MADV_FREE 8
+#define MADV_MERGEABLE 12
+#define MADV_UNMERGEABLE 13
+#define MADV_HUGEPAGE 14
+#define MADV_NOHUGEPAGE 15
+#define MADV_DONTDUMP 16
+#define MADV_DODUMP 17
 #define MADV_WIPEONFORK 18
 #define MADV_KEEPONFORK 19
+#define MADV_COLD 20
+#define MADV_PAGEOUT 21
+#define MADV_POPULATE_READ 22
+#define MADV_POPULATE_WRITE 23
+#define MADV_DONTNEED_LOCKED 24
+#define MADV_COLLAPSE 25
+#if !defined(__cplusplus) && __STDC_VERSION__ < 202311L && !defined(false)
+#define false 0
+#endif
 #define check_add_overflow(a,b,to) __builtin_add_overflow(a,b,to)
 #define SYSCALL_DEFINE3(name,t1,a1,t2,a2,t3,a3) long kernel_advice(t1 a1,t2 a2,t3 a3)
 struct wasm_mapping {
@@ -59,6 +77,9 @@ static int pthread_mutex_unlock(int *lock) {
 }
 static long wasm_madvise_fork(uintptr_t begin, size_t rounded, int advice) {
  (void)begin; (void)rounded; (void)advice; return -EOPNOTSUPP;
+}
+static long wasm_validate_mlock_range(unsigned long addr, size_t len, int lock) {
+ (void)addr; (void)len; (void)lock; return -EOPNOTSUPP;
 }
 void *memset(void *p,int value,size_t count) {
  unsigned char *bytes=p;
