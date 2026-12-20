@@ -58,6 +58,10 @@ jobs:
             ./sources/distro#linux \
             ./sources/distro#linux-wasm64
           linux64_out="$(nix build --no-link --print-out-paths ./sources/distro#linux-wasm64)"
+          # Keep the exact config, notices, source identity and checksums
+          # with the build record, including on a Nix cache hit.
+          (cd "$linux64_out" && sha256sum --check linux-build/SHA256SUMS)
+          cp -r "$linux64_out/linux-build" "$RUNNER_TEMP/baseline-provenance/"
           install -Dm0644 "$linux64_out/vmlinux.wasm" "$RUNNER_TEMP/vmlinux-wasm64/vmlinux.wasm"
       - name: Upload built vmlinux.wasm (wasm64)
         uses: actions/upload-artifact@v4
