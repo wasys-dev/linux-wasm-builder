@@ -55,14 +55,15 @@ jobs:
           nix build \
             --out-link result-ci-cache \
             ./sources/distro#llvm-toolchain-unwrapped \
-            ./sources/distro#linux
-          linux_out="$(nix build --no-link --print-out-paths ./sources/distro#linux)"
-          install -Dm0644 "$linux_out/vmlinux.wasm" "$RUNNER_TEMP/vmlinux-wasm/vmlinux.wasm"
-      - name: Upload built vmlinux.wasm
+            ./sources/distro#linux \
+            ./sources/distro#linux-wasm64
+          linux64_out="$(nix build --no-link --print-out-paths ./sources/distro#linux-wasm64)"
+          install -Dm0644 "$linux64_out/vmlinux.wasm" "$RUNNER_TEMP/vmlinux-wasm64/vmlinux.wasm"
+      - name: Upload built vmlinux.wasm (wasm64)
         uses: actions/upload-artifact@v4
         with:
-          name: vmlinux-wasm-${{ github.sha }}
-          path: ${{ runner.temp }}/vmlinux-wasm/vmlinux.wasm
+          name: vmlinux-wasm64-${{ github.sha }}
+          path: ${{ runner.temp }}/vmlinux-wasm64/vmlinux.wasm
           if-no-files-found: error
           retention-days: 7
       - name: Upload successful baseline provenance
