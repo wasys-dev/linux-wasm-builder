@@ -103,6 +103,10 @@ for (const cc of ["gcc", "clang"])
 #define PAGE_ALIGNED(x) (!((x) & (PAGE_SIZE - 1)))
 #define ALIGN(x,n) (((x)+(n)-1)&~((n)-1))
 #define TASK_SIZE 0x400000000UL
+#define CAP_IPC_LOCK 14
+#define RLIMIT_MEMLOCK 8
+static int capable(int cap) { (void)cap; return 0; }
+static unsigned long rlimit(int res) { (void)res; return 65536UL; }
 #define SYSCALL_DEFINE6(n,t0,a0,t1,a1,t2,a2,t3,a3,t4,a4,t5,a5) long n(t0 a0,t1 a1,t2 a2,t3 a3,t4 a4,t5 a5)
 static int fixed_calls, legacy_calls;
 #define ENOIOCTLCMD 515
@@ -134,12 +138,12 @@ int main(void) {
   assert(wasm_mmap(0, 1, 3, f | MAP_FIXED, -1, 0) == -ENOMEM);
   assert(wasm_mmap(TASK_SIZE, 1, 3, f | MAP_FIXED, -1, 0) == -ENOMEM);
   assert(wasm_mmap(65536, ULONG_MAX, 3, f | MAP_FIXED, -1, 0) == -ENOMEM);
-  assert(wasm_mmap(65536, 1, 0, f | MAP_FIXED, -1, 0) == -EINVAL);
+  assert(wasm_mmap(65536, 1, 0, f | MAP_FIXED, -1, 0) == 65536 && fixed_calls == 2);
   assert(wasm_mmap(65536, 1, 3, f | MAP_FIXED | 0x80000000UL, -1, 0) == -EINVAL);
-  assert(fixed_calls == 1 && legacy_calls == 2);
+  assert(fixed_calls == 2 && legacy_calls == 2);
   unsigned long hints[] = {MAP_NORESERVE, MAP_STACK, MAP_POPULATE, MAP_NONBLOCK,
-    MAP_POPULATE|MAP_NONBLOCK, MAP_DENYWRITE|MAP_EXECUTABLE,
-    MAP_NORESERVE|MAP_STACK|MAP_POPULATE|MAP_NONBLOCK|MAP_DENYWRITE|MAP_EXECUTABLE};
+    MAP_POPULATE|MAP_NONBLOCK, MAP_DENYWRITE|MAP_EXECUTABLE, MAP_LOCKED,
+    MAP_NORESERVE|MAP_STACK|MAP_POPULATE|MAP_NONBLOCK|MAP_DENYWRITE|MAP_EXECUTABLE|MAP_LOCKED};
   expected_flags = f;
   for (unsigned i = 0; i < sizeof hints / sizeof hints[0]; i++)
     assert(wasm_mmap(65536, 1, 3, f|hints[i], 12345, 0) == 65536);
@@ -147,13 +151,14 @@ int main(void) {
   assert(wasm_mmap(65536, 1, 3, f|MAP_FIXED|MAP_POPULATE, 12345, 0) == 65536);
   expected_flags = f|MAP_FIXED_NOREPLACE;
   assert(wasm_mmap(65536, 1, 3, f|MAP_FIXED|MAP_FIXED_NOREPLACE|MAP_STACK, 12345, 0) == -EEXIST);
-  assert(fixed_calls == 2 && legacy_calls == 11);
-  unsigned long unsupported[] = {MAP_GROWSDOWN, MAP_LOCKED, MAP_HUGETLB, MAP_SHARED};
+  assert(fixed_calls == 3 && legacy_calls == 12);
+  unsigned long unsupported[] = {MAP_GROWSDOWN, MAP_HUGETLB, MAP_SHARED};
   for (unsigned i = 0; i < sizeof unsupported / sizeof unsupported[0]; i++)
     assert(wasm_mmap(65536, 1, 3, f|unsupported[i], -1, 0) == -EINVAL);
   assert(wasm_mmap(65536, 1, 3, MAP_PRIVATE, 12345, 0) == -EINVAL);
   assert(wasm_mmap(65536, 1, 3, f|MAP_NORESERVE, 12345, 1) == -EINVAL);
-  assert(fixed_calls == 2 && legacy_calls == 11);
+  assert(wasm_mmap(65536, PAGE_SIZE * 2, 3, f|MAP_LOCKED, -1, 0) == -ENOMEM);
+  assert(fixed_calls == 3 && legacy_calls == 12);
   expected_prot = PROT_READ;
   expected_flags = f;
   assert(wasm_mmap(65536, 1, 1, f, 12345, 0) == 65536);
@@ -166,20 +171,23 @@ int main(void) {
   assert(wasm_mmap(65536, 1, PROT_WRITE, f|MAP_FIXED, -1, 0) == 65536);
   expected_flags = f|MAP_FIXED_NOREPLACE;
   assert(wasm_mmap(65536, 1, PROT_WRITE, f|MAP_FIXED_NOREPLACE, -1, 0) == -EEXIST);
-  unsigned long protections[] = {PROT_NONE, PROT_EXEC,
+  expected_prot = PROT_NONE;
+  expected_flags = f;
+  assert(wasm_mmap(65536, 1, PROT_NONE, f, 12345, 0) == 65536);
+  unsigned long protections[] = {PROT_EXEC,
     PROT_READ|PROT_EXEC, PROT_WRITE|PROT_EXEC, PROT_READ|PROT_WRITE|PROT_EXEC, 0x80000000UL};
   for (unsigned i = 0; i < sizeof protections / sizeof protections[0]; i++) {
     assert(wasm_mmap(65536, 1, protections[i], f, -1, 0) == -EINVAL);
     assert(wasm_mmap(65536, 1, protections[i], f|MAP_FIXED, -1, 0) == -EINVAL);
   }
-  assert(fixed_calls == 4 && legacy_calls == 15);
+  assert(fixed_calls == 5 && legacy_calls == 17);
 }
 `;
     const input = join(dir, "test.c"),
       binary = join(dir, "test");
     const original = source.slice(start, end + 3);
     const strict = original.replace(
-      "!prot || (prot & ~(PROT_READ | PROT_WRITE))",
+      "(prot & ~(PROT_READ | PROT_WRITE))",
       "prot != (PROT_READ | PROT_WRITE)",
     );
     assert.notEqual(strict, original);
@@ -198,7 +206,7 @@ int main(void) {
       if (mode === "normal") assert.equal(run.status, 0, run.stdout + run.stderr);
       else {
         assert.notEqual(run.status, 0);
-        assert.match(run.stderr, /wasm_mmap\(65536, 1, 1/);
+        assert.match(run.stderr, /wasm_mmap\(65536, 1, 0/);
       }
     }
   });
@@ -212,16 +220,42 @@ for (const cc of ["gcc", "clang"])
         new URL("../sources/linux/arch/wasm/kernel/syscall.c", import.meta.url),
       "utf8",
     );
-    const start = source.indexOf("SYSCALL_DEFINE3(wasm_madvise,");
-    const end = source.indexOf("\n}\n", start);
-    assert.ok(start >= 0 && end > start);
+    const start = source.indexOf("static long wasm_do_madvise_range(");
+    const madviseEntry = source.indexOf("SYSCALL_DEFINE3(wasm_madvise,", start);
+    const end = source.indexOf("\n}\n", madviseEntry);
+    assert.ok(start >= 0 && madviseEntry > start && end > madviseEntry);
     const prefix = `
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <limits.h>
 #include <sys/mman.h>
+#ifndef MADV_WIPEONFORK
+#define MADV_WIPEONFORK 18
+#endif
+#ifndef MADV_KEEPONFORK
+#define MADV_KEEPONFORK 19
+#endif
+#ifndef MADV_COLD
+#define MADV_COLD 20
+#endif
+#ifndef MADV_PAGEOUT
+#define MADV_PAGEOUT 21
+#endif
+#ifndef MADV_POPULATE_READ
+#define MADV_POPULATE_READ 22
+#endif
+#ifndef MADV_POPULATE_WRITE
+#define MADV_POPULATE_WRITE 23
+#endif
+#ifndef MADV_DONTNEED_LOCKED
+#define MADV_DONTNEED_LOCKED 24
+#endif
+#ifndef MADV_COLLAPSE
+#define MADV_COLLAPSE 25
+#endif
 #define PAGE_SIZE 65536UL
 #define PAGE_MASK (~(PAGE_SIZE - 1))
 #define PAGE_ALIGNED(x) (!((x) & (PAGE_SIZE - 1)))
@@ -234,6 +268,9 @@ static int expected_advice = MADV_DONTNEED;
 static long wasm_user_madvise(unsigned long a, unsigned long b, int c) {
   calls++; assert(a == 0x100010000UL && b == 2 * PAGE_SIZE && c == expected_advice);
   return response;
+}
+static long wasm_validate_mlock_range(unsigned long a, unsigned long b, bool c) {
+  (void)a; (void)b; (void)c; return 0;
 }
 `;
     const fixture = `
