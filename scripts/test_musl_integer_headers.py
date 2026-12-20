@@ -113,11 +113,7 @@ class IntegerHeaders(unittest.TestCase):
                     text=True,
                     capture_output=True,
                 )
-                if target.startswith("wasm"):
-                    self.assertNotEqual(protection.returncode, 0)
-                    self.assertIn("mprotect", protection.stderr)
-                else:
-                    self.assertEqual(protection.returncode, 0, protection.stderr)
+                self.assertEqual(protection.returncode, 0, protection.stderr)
                 feature_off = subprocess.run(
                     result.args,
                     input=SOURCE.replace("#define _LARGEFILE64_SOURCE 1", ""),

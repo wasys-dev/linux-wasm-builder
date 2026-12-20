@@ -19,7 +19,7 @@ prefix = r'''
 #include <stdbool.h>
 #define smp_processor_id() 0
 #define smp_call_function_single(cpu,fn,arg,wait) ((void)(cpu),(void)(fn),(void)(arg),(void)(wait),exit(71))
-struct seq_file { char buffer[256]; size_t used; };
+struct seq_file { char buffer[1024]; size_t used; };
 struct seq_operations {
     void *(*start)(struct seq_file *,loff_t *);
     void *(*next)(struct seq_file *,void *,loff_t *);
@@ -36,13 +36,28 @@ static void seq_printf(struct seq_file *m,const char *format,...) {
     assert(n>=0 && (size_t)n<sizeof(m->buffer)-m->used);
     m->used+=n;
 }
+__attribute__((unused)) static void seq_puts(struct seq_file *m,const char *s) {
+    seq_printf(m,"%s",s);
+}
 '''
 suffix = r'''
 int main(void) {
     struct seq_file m={0}; loff_t pos=0;
     void *v=cpuinfo_op.start(&m,&pos);
     assert(v && cpuinfo_op.show(&m,v)==0);
-    assert(!strcmp(m.buffer,"processor       : 0\n\nprocessor       : 2\n\nprocessor       : 5\n\n"));
+    assert(!strcmp(m.buffer,
+        "processor\t: 0\n"
+        "model name\t: WebAssembly (wasm32)\n"
+        "BogoMIPS\t: 1000.00\n"
+        "Features\t: simd relaxed-simd tail-call atomics\n\n"
+        "processor\t: 2\n"
+        "model name\t: WebAssembly (wasm32)\n"
+        "BogoMIPS\t: 1000.00\n"
+        "Features\t: simd relaxed-simd tail-call atomics\n\n"
+        "processor\t: 5\n"
+        "model name\t: WebAssembly (wasm32)\n"
+        "BogoMIPS\t: 1000.00\n"
+        "Features\t: simd relaxed-simd tail-call atomics\n\n"));
     assert(cpuinfo_op.next(&m,v,&pos)==NULL && pos==1);
     assert(cpuinfo_op.start(&m,&pos)==NULL);
     cpuinfo_op.stop(&m,v);
