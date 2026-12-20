@@ -56,6 +56,15 @@ jobs:
             --out-link result-ci-cache \
             ./sources/distro#llvm-toolchain-unwrapped \
             ./sources/distro#linux
+          linux_out="$(nix build --no-link --print-out-paths ./sources/distro#linux)"
+          install -Dm0644 "$linux_out/vmlinux.wasm" "$RUNNER_TEMP/vmlinux-wasm/vmlinux.wasm"
+      - name: Upload built vmlinux.wasm
+        uses: actions/upload-artifact@v4
+        with:
+          name: vmlinux-wasm-${{ github.sha }}
+          path: ${{ runner.temp }}/vmlinux-wasm/vmlinux.wasm
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload successful baseline provenance
         uses: actions/upload-artifact@v4
         with:
