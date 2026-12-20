@@ -12,7 +12,7 @@ start = source.index("SYSCALL_DEFINE6(wasm_mmap,")
 body = source[start:source.index("\n}\n", start) + 3]
 old = body.replace("if (!len || (flags & MAP_TYPE)", "if (!len || pgoff || (flags & MAP_TYPE)")
 assert old != body
-old_write = body.replace("!prot || (prot & ~(PROT_READ | PROT_WRITE))",
+old_write = body.replace("(prot & ~(PROT_READ | PROT_WRITE))",
                          "(prot != PROT_READ && prot != (PROT_READ | PROT_WRITE))")
 assert old_write != body
 compilers = os.environ.get("WASM_OFFSET_COMPILERS", "clang").split()
@@ -46,9 +46,15 @@ static long wasm_io_uring_mmap(unsigned long a, unsigned long n, unsigned long p
 #define MAP_POPULATE 0x8000
 #define MAP_NONBLOCK 0x10000
 #define MAP_STACK 0x20000
+#define MAP_LOCKED 0x2000
 #define MAP_FIXED_NOREPLACE 0x100000
+#define CAP_IPC_LOCK 14
+#define RLIMIT_MEMLOCK 8
+static int capable(int cap) { (void)cap; return 0; }
+static unsigned long rlimit(int res) { (void)res; return 65536UL; }
 #define PROT_READ 1
 #define PROT_WRITE 2
+#define EPERM 1
 #define EINVAL 22
 #define ENOMEM 12
 static unsigned normal_count,fixed_count,file_count,saved_prot;
@@ -154,12 +160,12 @@ a.reset();assert.equal(call(unit,0x100032,8*65536),p(good?0x40000:-22));
 if (good) {assert.equal(a.flags(),p(0x100022));assert.equal(a.offset(),p(0));}
 a.reset();assert.equal(call(1n,2),p(file?-95:-22));assert.equal(a.files(),file?1:0);
 if (file) {assert.equal(a.offset(),p(1));assert.equal(a.fd(),p(12345));}
-for (const prot of [1,2,3]) {
-  a.reset();assert.equal(call(0n,0x22,0,65536,prot),p(prot===2 && !write ? -22 : 0x40000));
-  if (prot===2 && !write) {assert.equal(a.normal(),0);continue;}
+for (const prot of [0,1,2,3]) {
+  a.reset();assert.equal(call(0n,0x22,0,65536,prot),p((prot===0||prot===2) && !write ? -22 : 0x40000));
+  if ((prot===0||prot===2) && !write) {assert.equal(a.normal(),0);continue;}
   assert.equal(a.protection(),prot===2 ? 3 : prot,'WRITE must reach old allocators as READ|WRITE');
 }
-for (const [len,prot] of [[0,3],[65536,0],[65536,4],[65536,6],[65536,8]]) {
+for (const [len,prot] of [[0,3],[65536,4],[65536,6],[65536,8]]) {
   a.reset();assert.equal(call(0n,0x22,0,len,prot),p(-22));assert.equal(a.normal(),0);
 }
 ''',str(binary),str(bits),str(fixed),str(file_mode),str(write)],check=True)
